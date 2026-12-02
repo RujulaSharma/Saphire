@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { useWishlist } from "@/lib/use-wishlist";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,7 +14,7 @@ import {
   Star,
 } from "lucide-react";
 import { api, post, money } from "@/lib/api";
-import type { Product, Catalog, User } from "@/lib/types";
+import type { Product, Catalog, Cart } from "@/lib/types";
 import { useUI } from "@/lib/store";
 import { Modal, Loading, ErrorState, Empty } from "./ui";
 import { ProductCard } from "./product-card";
@@ -37,22 +38,15 @@ export function ProductPurchase({
   const { openBag, notify } = useUI();
   const variant = product.variants.find((v) => v.id === selected);
   const inStock = (variant?.inventory?.quantity || 0) > 0;
-  const { data: user } = useQuery({
-    queryKey: ["me"],
-    queryFn: () => api<User | null>("/auth/me"),
-  });
-  const { data: wishlist } = useQuery({
-    queryKey: ["wishlist"],
-    queryFn: () => api<{ product: Product }[]>("/wishlist"),
-    enabled: !!user,
-  });
-  const saved = wishlist?.some((i) => i.product.id === product.id);
+  const { saved, pending: wishing, toggle: wish } = useWishlist(product);
   async function add(buy = false) {
-    if (!variant) return;
+    if (!variant || busy) return;
     setBusy(true);
     try {
-      await post("/cart/items", { variantId: variant.id, quantity });
-      await client.invalidateQueries({ queryKey: ["cart"] });
+      await client.cancelQueries({ queryKey: ["cart"] });
+      const result = await post<Cart>("/cart/items", { variantId: variant.id, quantity });
+      const cart = result.items ? result : await api<Cart>("/cart");
+      client.setQueryData(["cart"], cart);
       onAdded?.();
       if (buy) router.push("/checkout");
       else openBag();
@@ -60,20 +54,6 @@ export function ProductPurchase({
       notify((e as Error).message);
     } finally {
       setBusy(false);
-    }
-  }
-  async function wish() {
-    if (!user) {
-      notify("Sign in to save this piece to your wishlist.");
-      return;
-    }
-    try {
-      await (saved
-        ? api(`/wishlist/${product.id}`, { method: "DELETE" })
-        : post("/wishlist", { productId: product.id }));
-      await client.invalidateQueries({ queryKey: ["wishlist"] });
-    } catch (e) {
-      notify((e as Error).message);
     }
   }
   async function check() {
@@ -173,6 +153,9 @@ export function ProductPurchase({
         <button
           className="icon-button"
           aria-label={saved ? "Remove from wishlist" : "Add to wishlist"}
+          disabled={wishing}
+          aria-pressed={saved}
+          aria-busy={wishing}
           onClick={wish}
         >
           <Heart

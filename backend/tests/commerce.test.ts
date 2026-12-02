@@ -1,4 +1,5 @@
 import { test, after } from "node:test";
+import "./address-schema.test.js";
 import assert from "node:assert/strict";
 import request from "supertest";
 import { app } from "../src/app.js";
@@ -148,11 +149,13 @@ test("cart validates quantities and ignores frontend price tampering", async () 
     .set(header)
     .send({ variantId: product.variants[0].id, quantity: 99 })
     .expect(422);
-  await client
+  const added = await client
     .post("/api/cart/items")
     .set(header)
     .send({ variantId: product.variants[0].id, quantity: 2, price: 1 })
     .expect(201);
+  assert.equal(added.body.items[0].quantity, 2);
+  assert.equal(added.body.totals.subtotal, 2 * product.price);
   const r = await client.get("/api/cart").expect(200);
   assert.equal(r.body.totals.subtotal, 2 * product.price);
   await client
@@ -164,7 +167,8 @@ test("cart validates quantities and ignores frontend price tampering", async () 
 test("checkout snapshots prices, decrements stock and prevents duplicates", async () => {
   const input = {
     email: user.email,
-    address,
+    address: { ...address, alternatePhone: null, line2: null, landmark: null },
+    billingAddress: { ...address, alternatePhone: null, line2: null, landmark: null },
     method: "development",
     terms: true,
     idempotencyKey: crypto.randomUUID(),

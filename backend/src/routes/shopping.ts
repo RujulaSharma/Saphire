@@ -72,7 +72,14 @@ shoppingRouter.post(
       },
       { isolationLevel: "Serializable" },
     );
-    res.status(201).json({ message: "Added to your bag." });
+    const result = await db.cart.findUniqueOrThrow({
+      where: { id: cart.id },
+      include: cartInclude,
+    });
+    res.status(201).json({
+      ...result,
+      totals: await calculateTotals(result.items, {}),
+    });
   }),
 );
 shoppingRouter.patch(
@@ -180,10 +187,10 @@ export const addressSchema = z.object({
   phone: z
     .string()
     .regex(/^[6-9][0-9]{9}$/, "Enter a valid Indian mobile number."),
-  alternatePhone: z.string().max(15).optional(),
+  alternatePhone: z.string().max(15).nullish().transform((value) => value ?? ""),
   line1: z.string().trim().min(5).max(200),
-  line2: z.string().max(200).optional(),
-  landmark: z.string().max(100).optional(),
+  line2: z.string().max(200).nullish().transform((value) => value ?? ""),
+  landmark: z.string().max(100).nullish().transform((value) => value ?? ""),
   city: z.string().trim().min(2).max(80),
   state: z.string().trim().min(2).max(80),
   pinCode: z.string().regex(/^[1-9][0-9]{5}$/),
