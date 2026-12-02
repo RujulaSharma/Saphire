@@ -1,0 +1,6 @@
+import 'dotenv/config';
+import {PrismaClient} from '@prisma/client';
+import {existsSync} from 'node:fs';
+const db=new PrismaClient();
+const local=url=>{if(!url?.startsWith('https://images.unsplash.com/'))return url;let id=new URL(url).pathname.slice(1);if(id==='photo-1630019852942-f89202989a4d')id='photo-1549465220-1a8b9238cd48';if(!/^photo-[a-z0-9-]+$/.test(id)||!existsSync(`../frontend/public/images/${id}.jpg`))throw new Error(`Missing local asset ${id}`);return `/images/${id}.jpg`;};
+try{await db.$transaction(async tx=>{for(const i of await tx.productImage.findMany())await tx.productImage.update({where:{id:i.id},data:{url:local(i.url)}});for(const c of await tx.category.findMany())if(c.image)await tx.category.update({where:{id:c.id},data:{image:local(c.image)}});for(const c of await tx.collection.findMany())if(c.image)await tx.collection.update({where:{id:c.id},data:{image:local(c.image)}});const hero=await tx.siteSettings.findUnique({where:{key:'hero'}});if(hero){const value={...hero.value,image:local(hero.value.image)};await tx.siteSettings.update({where:{key:'hero'},data:{value}});}});console.log('Catalogue photography now uses project-local assets.');}finally{await db.$disconnect();}

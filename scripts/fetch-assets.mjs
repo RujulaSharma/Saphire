@@ -1,0 +1,6 @@
+import {mkdir,writeFile} from 'node:fs/promises';
+const ids=['photo-1599643477877-530eb83abc8e','photo-1535632066927-ab7c9ab60908','photo-1605100804763-247f67b3557e','photo-1611591437281-460bfbe1220a','photo-1617038220319-276d3cfab638','photo-1611652022419-a9419f74343d','photo-1617038260897-41a1f14a8ca0','photo-1549465220-1a8b9238cd48'];
+await mkdir('frontend/public/images',{recursive:true});
+const sources=[];
+for(let offset=0;offset<ids.length;offset+=3){await Promise.all(ids.slice(offset,offset+3).map(async id=>{const source=`https://images.unsplash.com/${id}?auto=format&fit=crop&w=${id==='photo-1617038260897-41a1f14a8ca0'?2200:1200}&q=85&fm=jpg`;const response=await fetch(source,{signal:AbortSignal.timeout(60000)});if(!response.ok)throw new Error(`${id}: ${response.status}`);const bytes=Buffer.from(await response.arrayBuffer());if(!response.headers.get('content-type')?.startsWith('image/'))throw new Error('Invalid media response');await writeFile(`frontend/public/images/${id}.jpg`,bytes);sources.push({file:`${id}.jpg`,source,license:'https://unsplash.com/license'});console.log(`Saved ${id} (${Math.round(bytes.length/1024)} KB)`);}));}
+await writeFile('frontend/public/images/sources.json',JSON.stringify(sources,null,2));
