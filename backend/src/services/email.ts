@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { db } from "../db.js";
+import type { Prisma, PrismaClient } from "@prisma/client";
 export const escapeHtml = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -8,9 +9,9 @@ export const escapeHtml = (s: string) =>
         c
       ]!,
   );
-export async function queueEmail(to: string, subject: string, body: string) {
+export async function queueEmail(to: string, subject: string, body: string, client: PrismaClient | Prisma.TransactionClient = db) {
   const html = `<div style="background:#faf8f3;padding:48px;font-family:Georgia,serif;color:#12372a"><h1 style="letter-spacing:8px">SAPHIRE</h1><hr/><h2>${escapeHtml(subject)}</h2>${body}<p>Timeless Elegance. Distinctly Yours.</p></div>`;
-  await db.emailEvent.create({ data: { to, subject, html } });
+  await client.emailEvent.create({ data: { to, subject, html } });
 }
 export async function deliverEmails() {
   if (!process.env.SMTP_HOST) return;

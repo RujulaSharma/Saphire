@@ -30,18 +30,18 @@ let product: any,
 after(async () => {
   await db.$disconnect();
 });
-async function verificationToken(email: string) {
+async function verificationCode(email: string) {
   const mail = await db.emailEvent.findFirstOrThrow({
-    where: { to: email, subject: { contains: "verify your email" } },
+    where: { to: email, subject: "Your Saphire verification code" },
     orderBy: { createdAt: "desc" },
   });
-  const token = mail.html.match(/token=([a-f0-9]{64})/)?.[1];
+  const token = mail.html.match(/<strong>([0-9]{6})<\/strong>/)?.[1];
   assert.ok(token);
   return token;
 }
 async function verifyAccount(email: string) {
   await request(app).post("/api/auth/verify-email").set(header)
-    .send({ token: await verificationToken(email) }).expect(200);
+    .send({ email, code: await verificationCode(email) }).expect(200);
 }
 test("registration never grants admin roles or exposes passwords", async () => {
   const r = await client
@@ -99,24 +99,49 @@ test("CSRF header and origin checks reject cross-site mutations", async () => {
     .expect(403);
 });
 
-test("expired verification can be resent, used only once, and does not create a session", async () => {
+test("expired OTP can be resent, used only once, and does not create a session", async () => {
   const email = "verification-regression@example.test";
   const agent = request.agent(app);
   const credentials = { email, password: "Verification-regression!2026" };
   await agent.post("/api/auth/register").set(header).send({ ...credentials, name: "Verification Test" }).expect(201);
-  const expired = await verificationToken(email);
-  await db.actionToken.update({ where: { tokenHash: hash(expired) }, data: { expiresAt: new Date(Date.now() - 1000) } });
-  await agent.post("/api/auth/verify-email").set(header).send({ token: expired }).expect(422);
+  const expired = await verificationCode(email);
+  await db.actionToken.updateMany({ where: { user: { email }, purpose: "VERIFY_OTP" }, data: { expiresAt: new Date(Date.now() - 1000) } });
+  await agent.post("/api/auth/verify-email").set(header).send({ email, code: expired }).expect(422);
   const resend = await agent.post("/api/auth/resend-verification").set(header).send({ email }).expect(200);
   await agent.post("/api/auth/resend-verification").set(header).send({ email }).expect(429);
   const unknown = await request(app).post("/api/auth/resend-verification").set(header).send({ email: "unknown@example.test" }).expect(200);
   assert.deepEqual(unknown.body, resend.body);
-  const token = await verificationToken(email);
-  assert.notEqual(token, expired);
-  const results = await Promise.all([1, 2].map(() => request(app).post("/api/auth/verify-email").set(header).send({ token })));
+  const token = await verificationCode(email);
+  const storedCode = await db.actionToken.findFirstOrThrow({ where: { user: { email }, purpose: "VERIFY_OTP", usedAt: null } });
+  assert.match(storedCode.tokenHash, /^[a-f0-9]{32}:[a-f0-9]{64}$/);
+  const results = await Promise.all([1, 2].map(() => request(app).post("/api/auth/verify-email").set(header).send({ email, code: token })));
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 422]);
   assert.equal((await agent.get("/api/auth/me").expect(200)).body, null);
   await agent.post("/api/auth/login").set(header).send(credentials).expect(200);
+});
+
+test("OTP attempts are persisted, limited to five, and bound to the email account", async () => {
+  const email = "otp-limits@example.test";
+  const agent = request.agent(app);
+  await agent.post("/api/auth/register").set(header).send({ email, name: "OTP Limits", password: "OTP-regression-password!2026" }).expect(201);
+  const code = await verificationCode(email);
+  const wrong = code === "000000" ? "111111" : "000000";
+  await agent.post("/api/auth/verify-email").set(header).send({ email: "other-otp@example.test", code }).expect(422);
+  for (let i = 0; i < 5; i++)
+    await request(app).post("/api/auth/verify-email").set(header).send({ email, code: wrong }).expect(422);
+  await agent.post("/api/auth/verify-email").set(header).send({ email, code }).expect(422);
+  const exhausted = await db.actionToken.findFirstOrThrow({ where: { user: { email }, purpose: "VERIFY_OTP" } });
+  assert.equal(exhausted.attempts, 5);
+  await agent.post("/api/auth/resend-verification").set(header).send({ email }).expect(429);
+  // Simulate the resend cooldown passing without waiting in the test suite.
+  await db.actionToken.update({ where: { id: exhausted.id }, data: { expiresAt: new Date(Date.now() + 8 * 60000) } });
+  const { sendVerificationCode } = await import("../src/services/verification.js");
+  await sendVerificationCode(exhausted.userId);
+  const replacement = await db.actionToken.findFirstOrThrow({ where: { userId: exhausted.userId, usedAt: null, purpose: "VERIFY_OTP" } });
+  assert.notEqual(replacement.id, exhausted.id);
+  assert.equal(replacement.attempts, 0);
+  assert.ok((await db.actionToken.findUniqueOrThrow({ where: { id: exhausted.id } })).usedAt);
+  await verifyAccount(email);
 });
 
 test("unverified users cannot reuse existing access or refresh sessions", async () => {
@@ -132,7 +157,7 @@ test("unverified users cannot reuse existing access or refresh sessions", async 
   assert.equal((await request(app).get("/api/auth/me").set("Cookie", cookie).expect(200)).body, null);
   await request(app).get("/api/addresses").set("Cookie", cookie).expect(401);
   await request(app).post("/api/auth/refresh").set(header).set("Cookie", cookie).send({}).expect(403);
-  await request(app).post("/api/auth/verify-email").set(header).send({ token: "0".repeat(64) }).expect(422);
+  await request(app).post("/api/auth/verify-email").set(header).send({ email: "no-code@example.test", code: "000000" }).expect(422);
 });
 test("admin routes enforce roles and report real zero metrics", async () => {
   await client.get("/api/admin/overview").expect(403);

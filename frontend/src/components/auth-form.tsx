@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
@@ -30,6 +30,13 @@ export function AuthForm({
   const [verificationEmail, setVerificationEmail] = useState("");
   const [resending, setResending] = useState(false);
   const [resendMessage, setResendMessage] = useState("");
+  const [code, setCode] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => setCooldown((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
   const router = useRouter();
   const params = useSearchParams();
   const client = useQueryClient();
@@ -39,13 +46,13 @@ export function AuthForm({
     formState: { isSubmitting, errors },
   } = useForm<Form>({ resolver: zodResolver(schema) });
   const title =
-    mode === "login"
+    verificationEmail || mode === "verify-email"
+      ? "Check your email."
+      : mode === "login"
       ? "Welcome back."
       : mode === "register"
         ? "A beautiful beginning."
-        : mode === "verify-email"
-          ? "Make it official."
-          : mode === "reset-password"
+        : mode === "reset-password"
             ? "A fresh start."
             : "Let’s find your way back.";
   async function submit(values: Form) {
@@ -62,7 +69,8 @@ export function AuthForm({
       const response = await post(`/auth/${mode}`, body);
       if (mode === "register") {
         setVerificationEmail(values.email || "");
-        setSuccess(response.message || "Check your inbox and verify your email before signing in.");
+        setResendMessage(response.message);
+        setCooldown(60);
       } else if (mode === "login") {
         await Promise.all([
           client.invalidateQueries({ queryKey: ["me"] }),
@@ -87,6 +95,8 @@ export function AuthForm({
     try {
       const response = await post("/auth/resend-verification", { email: verificationEmail });
       setResendMessage(response.message);
+      setCooldown(60);
+      setCode("");
     } catch (e) {
       setResendMessage((e as Error).message);
     } finally {
@@ -98,9 +108,11 @@ export function AuthForm({
     setError("");
     try {
       const response = await post("/auth/verify-email", {
-        token: params.get("token"),
+        email: verificationEmail,
+        code,
       });
       setSuccess(response.message);
+      setVerificationEmail("");
       await client.invalidateQueries({ queryKey: ["me"] });
     } catch (e) {
       setError((e as Error).message);
@@ -125,13 +137,13 @@ export function AuthForm({
           <span className="eyebrow">YOUR SAPHIRE CIRCLE</span>
           <h1>{title}</h1>
           <p className="intro">
-            {mode === "login"
+            {verificationEmail || mode === "verify-email"
+              ? "Check your inbox for your Saphire verification code."
+              : mode === "login"
               ? "Your favourites, your stories, your little luxuries."
               : mode === "register"
                 ? "Join us for thoughtful details and everyday beauty."
-                : mode === "verify-email"
-                  ? "Confirm your email to complete your Saphire account."
-                  : "We’ll help you return to the things you love."}
+                : "We’ll help you return to the things you love."}
           </p>
           {error && (
             <p className="form-error" role="alert" style={{ marginBottom: 20 }}>
@@ -147,10 +159,24 @@ export function AuthForm({
                 RETURN TO SIGN IN
               </Link>
             </div>
-          ) : mode === "verify-email" ? (
-            <button className="button" onClick={verify} disabled={verifying}>
-              {verifying ? "VERIFYING…" : "VERIFY MY EMAIL"}
-            </button>
+          ) : verificationEmail || mode === "verify-email" ? (
+            <form className="form-stack" onSubmit={(event) => { event.preventDefault(); void verify(); }}>
+              <p>Enter the six-digit code from your email. Codes expire after 10 minutes.</p>
+              <div className="form-field">
+                <label htmlFor="verification-email">Email address</label>
+                <input id="verification-email" type="email" autoComplete="email" required readOnly={mode !== "verify-email"}
+                  value={verificationEmail} onChange={(event) => { setVerificationEmail(event.target.value); setCode(""); }} />
+              </div>
+              <div className="form-field">
+                <label htmlFor="verification-code">Verification code</label>
+                <input id="verification-code" type="text" inputMode="numeric" autoComplete="one-time-code"
+                  pattern="[0-9]{6}" maxLength={6} minLength={6} required value={code}
+                  onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+              </div>
+              <button className="button" disabled={verifying || code.length !== 6}>
+                {verifying ? "VERIFYING…" : "VERIFY CODE"}
+              </button>
+            </form>
           ) : (
             <form className="form-stack" onSubmit={handleSubmit(submit)}>
               {mode === "register" && (
@@ -234,10 +260,10 @@ export function AuthForm({
               )}
             </form>
           )}
-          {verificationEmail && (
+          {verificationEmail && !success && (
             <div style={{ marginTop: 20 }}>
-              <button type="button" className="text-link" onClick={resend} disabled={resending}>
-                {resending ? "SENDING…" : "RESEND VERIFICATION EMAIL"}
+              <button type="button" className="text-link" onClick={resend} disabled={resending || cooldown > 0}>
+                {resending ? "SENDING…" : cooldown ? `RESEND CODE IN ${cooldown}s` : "RESEND CODE"}
               </button>
               {resendMessage && <p role="status">{resendMessage}</p>}
             </div>

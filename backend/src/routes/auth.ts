@@ -15,6 +15,7 @@ import {
   userId,
 } from "../middleware/auth.js";
 import { escapeHtml, queueEmail } from "../services/email.js";
+import { sendVerificationCode, verifyEmailCode } from "../services/verification.js";
 export const authRouter = Router();
 const email = z
   .string()
@@ -30,23 +31,21 @@ authRouter.use(
     legacyHeaders: false,
   }),
 );
-async function actionToken(id: string, purpose: string, to: string) {
+async function passwordResetToken(id: string, to: string) {
   const token = randomBytes(32).toString("hex");
   await db.actionToken.create({
     data: {
       userId: id,
-      purpose,
+      purpose: "RESET",
       tokenHash: hash(token),
       expiresAt: new Date(Date.now() + 60 * 60000),
     },
   });
-  const url = `${config.FRONTEND_URL}/${purpose === "RESET" ? "reset-password" : "verify-email"}?token=${token}`;
+  const url = `${config.FRONTEND_URL}/reset-password?token=${token}`;
   await queueEmail(
     to,
-    purpose === "RESET"
-      ? "Reset your password"
-      : "Welcome to Saphire — verify your email",
-    `<p><a href="${escapeHtml(url)}">${purpose === "RESET" ? "Reset password" : "Verify email"}</a>. This link expires in one hour.</p>`,
+    "Reset your password",
+    `<p><a href="${escapeHtml(url)}">Reset password</a>. This link expires in one hour.</p>`,
   );
 }
 authRouter.post(
@@ -73,10 +72,10 @@ authRouter.post(
       },
       select: safeUser,
     });
-    await actionToken(user.id, "VERIFY", user.email);
+    await sendVerificationCode(user.id);
     res.status(201).json({
       verificationRequired: true,
-      message: "Check your inbox and verify your email before signing in. The link expires in one hour.",
+      message: "Enter the six-digit code sent to your email. It expires in 10 minutes.",
     });
   }),
 );
@@ -94,7 +93,7 @@ authRouter.post(
     )
       fail(401, "The email or password is incorrect.");
     if (!user!.verified)
-      fail(403, "Please verify your email before signing in. Check your inbox or resend the verification email.");
+      fail(403, "Please verify your email before signing in. Enter your email code or request a new one.");
     await issueSession(user!, res);
     await mergeGuestCart(req, user!.id);
     res.json(
@@ -161,7 +160,7 @@ authRouter.post(
     windowMs: 60000,
     limit: 1,
     keyGenerator: (req) => hash(String(req.body?.email || "").trim().toLowerCase()),
-    message: { error: "Please wait a minute before requesting another verification email." },
+    message: { error: "Please wait 60 seconds before requesting a new code." },
     standardHeaders: "draft-8",
     legacyHeaders: false,
   }),
@@ -169,9 +168,9 @@ authRouter.post(
     const input = z.object({ email }).parse(req.body);
     const user = await db.user.findUnique({ where: { email: input.email } });
     if (user?.active && !user.verified)
-      await actionToken(user.id, "VERIFY", user.email);
+      await sendVerificationCode(user.id);
     res.json({
-      message: "If this account needs verification, a new email has been queued. Please check your inbox and spam folder.",
+      message: "If this account needs verification, a six-digit code has been queued. Check your inbox and spam folder. It expires in 10 minutes.",
     });
   }),
 );
@@ -181,7 +180,7 @@ authRouter.post(
   route(async (req, res) => {
     const input = z.object({ email }).parse(req.body);
     const user = await db.user.findUnique({ where: { email: input.email } });
-    if (user) await actionToken(user.id, "RESET", user.email);
+    if (user) await passwordResetToken(user.id, user.email);
     res.json({
       message: "If an account exists, a password reset email has been queued.",
     });
@@ -226,28 +225,8 @@ authRouter.post(
 authRouter.post(
   "/verify-email",
   route(async (req, res) => {
-    const input = z.object({ token: z.string().length(64) }).parse(req.body);
-    const token = await db.actionToken.findUnique({
-      where: { tokenHash: hash(input.token) },
-    });
-    if (
-      !token ||
-      token.purpose !== "VERIFY" ||
-      token.usedAt ||
-      token.expiresAt < new Date()
-    )
-      fail(422, "This link is invalid or expired.");
-    await db.$transaction(async (tx) => {
-      const used = await tx.actionToken.updateMany({
-        where: { id: token!.id, usedAt: null, expiresAt: { gt: new Date() } },
-        data: { usedAt: new Date() },
-      });
-      if (!used.count) fail(422, "This link is invalid or expired.");
-      await tx.user.update({
-        where: { id: token!.userId },
-        data: { verified: true },
-      });
-    });
+    const input = z.object({ email, code: z.string().regex(/^[0-9]{6}$/, "Enter the six-digit code from your email.") }).parse(req.body);
+    await verifyEmailCode(input.email, input.code);
     res.json({ message: "Your email is verified. You can now sign in." });
   }),
 );

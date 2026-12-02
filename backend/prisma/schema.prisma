@@ -83,6 +83,7 @@ model ActionToken {
   purpose String
   expiresAt DateTime
   usedAt DateTime?
+  attempts Int @default(0)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 model Address {
