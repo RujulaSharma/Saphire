@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: saphire
+      POSTGRES_USER: saphire
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saphire -d saphire"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+  migrate:
+    build:
+      context: .
+      target: api
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgresql://saphire:${POSTGRES_PASSWORD}@postgres:5432/saphire?schema=public
+      DIRECT_URL: postgresql://saphire:${POSTGRES_PASSWORD}@postgres:5432/saphire?schema=public
+    command: ["npm", "run", "db:migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    build:
+      context: .
+      target: api
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgresql://saphire:${POSTGRES_PASSWORD}@postgres:5432/saphire?schema=public
+      DIRECT_URL: postgresql://saphire:${POSTGRES_PASSWORD}@postgres:5432/saphire?schema=public
+      NODE_ENV: production
+      ALLOW_DEV_PAYMENTS: "false"
+      REDIS_URL: redis://redis:6379
+      PORT: 4100
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    restart: unless-stopped
+  storefront:
+    build:
+      context: .
+      target: storefront
+      args:
+        API_ORIGIN: http://api:4100
+    environment:
+      API_ORIGIN: http://api:4100
+    ports:
+      - "3000:3000"
+    depends_on: [api]
+    restart: unless-stopped
+volumes:
+  postgres_data:
+  redis_data:
