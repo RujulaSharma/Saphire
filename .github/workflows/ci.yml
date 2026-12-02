@@ -1,0 +1,47 @@
+name: Saphire quality checks
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: saphire
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: saphire
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U saphire" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://saphire:ci-only-password@localhost:5432/saphire?schema=public
+      DIRECT_URL: postgresql://saphire:ci-only-password@localhost:5432/saphire?schema=public
+      JWT_SECRET: ci-only-secret-not-for-production-minimum-32-characters
+      ADMIN_EMAIL: admin@saphire.local
+      ADMIN_PASSWORD: CI-only-development-password-2026
+      FRONTEND_URL: http://localhost:3000
+      ALLOW_DEV_PAYMENTS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run db:migrate
+      - run: npm run db:seed
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Browser regression tests
+        run: |
+          npm run dev > /tmp/saphire.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3000 > /dev/null && break; sleep 2; done
+          E2E_CHANNEL=chromium npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-results
+          path: playwright-report/
