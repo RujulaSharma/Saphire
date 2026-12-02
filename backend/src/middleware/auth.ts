@@ -50,7 +50,7 @@ export const authenticate = route(async (req, _res, next) => {
               select: { id: true },
             })
           : null;
-      if (user?.active && session)
+      if (user?.active && user.verified && session)
         req.user = {
           id: user.id,
           email: user.email,
@@ -96,7 +96,8 @@ export const permission =
 export function userId(req: Request) {
   return req.user?.id || fail(401, "Please sign in to continue.");
 }
-export async function issueSession(user: { id: string }, res: Response) {
+export async function issueSession(user: { id: string; verified: boolean }, res: Response) {
+  if (!user.verified) fail(403, "Please verify your email before signing in.");
   const refresh = randomBytes(48).toString("base64url");
   const session = await db.refreshToken.create({
     data: {

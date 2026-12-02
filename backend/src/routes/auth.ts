@@ -73,10 +73,11 @@ authRouter.post(
       },
       select: safeUser,
     });
-    await issueSession(user, res);
-    await mergeGuestCart(req, user.id);
     await actionToken(user.id, "VERIFY", user.email);
-    res.status(201).json(user);
+    res.status(201).json({
+      verificationRequired: true,
+      message: "Check your inbox and verify your email before signing in. The link expires in one hour.",
+    });
   }),
 );
 authRouter.post(
@@ -92,6 +93,8 @@ authRouter.post(
       !(await bcrypt.compare(input.password, user.passwordHash))
     )
       fail(401, "The email or password is incorrect.");
+    if (!user!.verified)
+      fail(403, "Please verify your email before signing in. Check your inbox or resend the verification email.");
     await issueSession(user!, res);
     await mergeGuestCart(req, user!.id);
     res.json(
@@ -128,6 +131,8 @@ authRouter.post(
       !session.user.active
     )
       fail(401, "Your session has expired.");
+    if (!session!.user.verified)
+      fail(403, "Please verify your email before signing in.");
     const claim = await db.refreshToken.updateMany({
       where: { id: session!.id, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -150,6 +155,27 @@ authRouter.post(
     res.json({ success: true });
   }),
 );
+authRouter.post(
+  "/resend-verification",
+  rateLimit({
+    windowMs: 60000,
+    limit: 1,
+    keyGenerator: (req) => hash(String(req.body?.email || "").trim().toLowerCase()),
+    message: { error: "Please wait a minute before requesting another verification email." },
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+  }),
+  route(async (req, res) => {
+    const input = z.object({ email }).parse(req.body);
+    const user = await db.user.findUnique({ where: { email: input.email } });
+    if (user?.active && !user.verified)
+      await actionToken(user.id, "VERIFY", user.email);
+    res.json({
+      message: "If this account needs verification, a new email has been queued. Please check your inbox and spam folder.",
+    });
+  }),
+);
+
 authRouter.post(
   "/forgot-password",
   route(async (req, res) => {
@@ -211,17 +237,18 @@ authRouter.post(
       token.expiresAt < new Date()
     )
       fail(422, "This link is invalid or expired.");
-    await db.$transaction([
-      db.user.update({
+    await db.$transaction(async (tx) => {
+      const used = await tx.actionToken.updateMany({
+        where: { id: token!.id, usedAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: new Date() },
+      });
+      if (!used.count) fail(422, "This link is invalid or expired.");
+      await tx.user.update({
         where: { id: token!.userId },
         data: { verified: true },
-      }),
-      db.actionToken.update({
-        where: { id: token!.id },
-        data: { usedAt: new Date() },
-      }),
-    ]);
-    res.json({ message: "Your email is verified." });
+      });
+    });
+    res.json({ message: "Your email is verified. You can now sign in." });
   }),
 );
 authRouter.patch(

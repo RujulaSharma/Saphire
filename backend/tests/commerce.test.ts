@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import request from "supertest";
 import { app } from "../src/app.js";
 import { db } from "../src/db.js";
-import { hash } from "../src/middleware/auth.js";
+import { hash, safeUser as safeTestUser } from "../src/middleware/auth.js";
+import jwt from "jsonwebtoken";
 const client = request.agent(app),
   second = request.agent(app),
   admin = request.agent(app),
@@ -29,6 +30,19 @@ let product: any,
 after(async () => {
   await db.$disconnect();
 });
+async function verificationToken(email: string) {
+  const mail = await db.emailEvent.findFirstOrThrow({
+    where: { to: email, subject: { contains: "verify your email" } },
+    orderBy: { createdAt: "desc" },
+  });
+  const token = mail.html.match(/token=([a-f0-9]{64})/)?.[1];
+  assert.ok(token);
+  return token;
+}
+async function verifyAccount(email: string) {
+  await request(app).post("/api/auth/verify-email").set(header)
+    .send({ token: await verificationToken(email) }).expect(200);
+}
 test("registration never grants admin roles or exposes passwords", async () => {
   const r = await client
     .post("/api/auth/register")
@@ -40,15 +54,27 @@ test("registration never grants admin roles or exposes passwords", async () => {
       roles: ["SUPER_ADMIN"],
     })
     .expect(201);
-  user = r.body;
+  assert.equal(r.body.verificationRequired, true);
+  assert.equal(r.headers["set-cookie"], undefined);
+  assert.equal((await client.get("/api/auth/me").expect(200)).body, null);
+  await client.post("/api/auth/login").set(header).send({
+    email: "commerce-test@example.test", password: "A-unique-test-password!2026",
+  }).expect(403);
+  const stored = await db.user.findUniqueOrThrow({ where: { email: "commerce-test@example.test" }, select: { ...safeTestUser, passwordHash: true } });
+  user = stored;
   assert.deepEqual(
     user.roles.map((r: any) => r.role.name),
     ["CUSTOMER"],
   );
-  assert.equal("passwordHash" in user, false);
-  const stored = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+  assert.equal("passwordHash" in r.body, false);
+  assert.equal(stored.verified, false);
   assert.ok(stored.passwordHash.startsWith("$2"));
   assert.notEqual(stored.passwordHash, "A-unique-test-password!2026");
+  await verifyAccount(user.email);
+  const signedIn = await client.post("/api/auth/login").set(header).send({
+    email: user.email, password: "A-unique-test-password!2026",
+  }).expect(200);
+  user = signedIn.body;
   await second
     .post("/api/auth/register")
     .set(header)
@@ -58,6 +84,10 @@ test("registration never grants admin roles or exposes passwords", async () => {
       password: "Another-unique-test-password!2026",
     })
     .expect(201);
+  await verifyAccount("other-test@example.test");
+  await second.post("/api/auth/login").set(header).send({
+    email: "other-test@example.test", password: "Another-unique-test-password!2026",
+  }).expect(200);
 });
 test("CSRF header and origin checks reject cross-site mutations", async () => {
   await client.post("/api/cart/items").send({}).expect(403);
@@ -67,6 +97,42 @@ test("CSRF header and origin checks reject cross-site mutations", async () => {
     .set("Origin", "https://untrusted.example")
     .send({})
     .expect(403);
+});
+
+test("expired verification can be resent, used only once, and does not create a session", async () => {
+  const email = "verification-regression@example.test";
+  const agent = request.agent(app);
+  const credentials = { email, password: "Verification-regression!2026" };
+  await agent.post("/api/auth/register").set(header).send({ ...credentials, name: "Verification Test" }).expect(201);
+  const expired = await verificationToken(email);
+  await db.actionToken.update({ where: { tokenHash: hash(expired) }, data: { expiresAt: new Date(Date.now() - 1000) } });
+  await agent.post("/api/auth/verify-email").set(header).send({ token: expired }).expect(422);
+  const resend = await agent.post("/api/auth/resend-verification").set(header).send({ email }).expect(200);
+  await agent.post("/api/auth/resend-verification").set(header).send({ email }).expect(429);
+  const unknown = await request(app).post("/api/auth/resend-verification").set(header).send({ email: "unknown@example.test" }).expect(200);
+  assert.deepEqual(unknown.body, resend.body);
+  const token = await verificationToken(email);
+  assert.notEqual(token, expired);
+  const results = await Promise.all([1, 2].map(() => request(app).post("/api/auth/verify-email").set(header).send({ token })));
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 422]);
+  assert.equal((await agent.get("/api/auth/me").expect(200)).body, null);
+  await agent.post("/api/auth/login").set(header).send(credentials).expect(200);
+});
+
+test("unverified users cannot reuse existing access or refresh sessions", async () => {
+  const email = "old-unverified-session@example.test";
+  await request(app).post("/api/auth/register").set(header).send({ email, name: "Old Session", password: "Old-session-regression!2026" }).expect(201);
+  const unverified = await db.user.findUniqueOrThrow({ where: { email } });
+  const rawRefresh = "old-unverified-test-refresh-token";
+  const session = await db.refreshToken.create({ data: { userId: unverified.id, tokenHash: hash(rawRefresh), expiresAt: new Date(Date.now() + 60000) } });
+  const access = jwt.sign({ sid: session.id }, process.env.JWT_SECRET!, {
+    subject: unverified.id, expiresIn: "15m", issuer: "saphire", audience: "storefront", algorithm: "HS256",
+  });
+  const cookie = `saphire_access=${access}; saphire_refresh=${rawRefresh}`;
+  assert.equal((await request(app).get("/api/auth/me").set("Cookie", cookie).expect(200)).body, null);
+  await request(app).get("/api/addresses").set("Cookie", cookie).expect(401);
+  await request(app).post("/api/auth/refresh").set(header).set("Cookie", cookie).send({}).expect(403);
+  await request(app).post("/api/auth/verify-email").set(header).send({ token: "0".repeat(64) }).expect(422);
 });
 test("admin routes enforce roles and report real zero metrics", async () => {
   await client.get("/api/admin/overview").expect(403);

@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { post } from "@/lib/api";
+import { post, ApiError } from "@/lib/api";
 const schema = z.object({
   name: z.string().optional(),
   email: z.string().optional(),
@@ -27,6 +27,9 @@ export function AuthForm({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [verifying, setVerifying] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState("");
   const router = useRouter();
   const params = useSearchParams();
   const client = useQueryClient();
@@ -47,6 +50,8 @@ export function AuthForm({
             : "Let’s find your way back.";
   async function submit(values: Form) {
     setError("");
+    setResendMessage("");
+    setVerificationEmail("");
     try {
       const body =
         mode === "reset-password"
@@ -55,7 +60,10 @@ export function AuthForm({
             ? { ...values, marketingOptIn: !!values.marketingOptIn }
             : values;
       const response = await post(`/auth/${mode}`, body);
-      if (["login", "register"].includes(mode)) {
+      if (mode === "register") {
+        setVerificationEmail(values.email || "");
+        setSuccess(response.message || "Check your inbox and verify your email before signing in.");
+      } else if (mode === "login") {
         await Promise.all([
           client.invalidateQueries({ queryKey: ["me"] }),
           client.invalidateQueries({ queryKey: ["cart"] }),
@@ -69,6 +77,20 @@ export function AuthForm({
       } else setSuccess(response.message);
     } catch (e) {
       setError((e as Error).message);
+      if (mode === "login" && e instanceof ApiError && e.status === 403)
+        setVerificationEmail(values.email || "");
+    }
+  }
+  async function resend() {
+    setResending(true);
+    setResendMessage("");
+    try {
+      const response = await post("/auth/resend-verification", { email: verificationEmail });
+      setResendMessage(response.message);
+    } catch (e) {
+      setResendMessage((e as Error).message);
+    } finally {
+      setResending(false);
     }
   }
   async function verify() {
@@ -211,6 +233,14 @@ export function AuthForm({
                 </p>
               )}
             </form>
+          )}
+          {verificationEmail && (
+            <div style={{ marginTop: 20 }}>
+              <button type="button" className="text-link" onClick={resend} disabled={resending}>
+                {resending ? "SENDING…" : "RESEND VERIFICATION EMAIL"}
+              </button>
+              {resendMessage && <p role="status">{resendMessage}</p>}
+            </div>
           )}
           {mode === "login" ? (
             <p className="auth-switch">
