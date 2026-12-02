@@ -1,0 +1,60 @@
+SAPHIRE - Render dashboard settings
+Prepared 2 December 2026. Not deployed. No service accounts or billing were changed.
+
+Source: create a separate repository containing only the saphire folder's contents.
+Do not connect the current parent devharbour repository as if it were this project.
+
+API SERVICE
+Type: Web Service
+Runtime: Node
+Root Directory: leave blank (repository root; this is an npm workspace)
+Build Command: npm ci --include=dev && npm run db:generate && npm run build -w backend
+Pre-Deploy Command: npm run db:migrate
+Start Command: npm run start -w backend
+Health Check Path: /api/health
+Node: NODE_VERSION=24.22.1
+Environment values: docs/production-api.env.example
+Port: Render supplies PORT; the API already reads it and binds to 0.0.0.0.
+
+STOREFRONT SERVICE
+Type: Web Service (not Static Site)
+Runtime: Node
+Root Directory: leave blank (repository root)
+Build Command: npm ci --include=dev && npm run build -w frontend
+Start Command: npm run start -w frontend -- --port $PORT
+Health Check Path: /
+Node: NODE_VERSION=24.22.1
+Environment values: docs/production-storefront.env.example
+
+DATABASE
+Supabase -> Connect -> copy exact connection strings (do not invent the pooler host).
+For this persistent Express API, use Session pooler port 5432 when IPv4 is needed.
+Use a reachable direct/session connection for DIRECT_URL migrations, with TLS as required.
+This app uses Prisma and JWT, not Supabase Auth. Disable unused Supabase Data API access.
+
+FIRST DEMO DATABASE
+Use an empty cloud database; do not restore over an existing live shop.
+Run migrations first. From a secure one-off shell with production env values set:
+  npm run db:seed
+This seeds the illustrative catalogue and a NEW admin using ADMIN_EMAIL/ADMIN_PASSWORD.
+No customer or order data currently needs transferring (inspection: 0 customers, 0 orders).
+Remove bootstrap ADMIN_PASSWORD from the long-running service after seeding.
+
+LINK SERVICES
+API_ORIGIN = actual HTTPS URL of the API service.
+FRONTEND_URL = exact HTTPS URL used in the customer's browser, no trailing slash.
+Build API first; migrate/seed; then build storefront. Changing API_ORIGIN requires rebuild.
+Start with onrender.com URLs. Attach saphire.cv later and update FRONTEND_URL/redeploy.
+Redirect www to the same chosen canonical hostname; current CORS allows one exact origin.
+
+BEFORE REAL CUSTOMERS
+Configure proxy-aware rate limiting/trust settings for Render's actual proxy chain.
+Replace development admin, product photos/specifications and policy drafts.
+Set production flags; test signed image upload, email delivery, login, guest checkout,
+order ownership, inventory deduction and cancellation on the deployed domain.
+Keep Razorpay disabled until the verified server-side integration exists.
+
+PLANS
+Render Free is suitable for a demo, not an always-on store: services sleep on idle.
+Free API instances also block SMTP ports 465/587; use paid API compute for current SMTP code.
+No subscription, payment, DNS or deployment action has been performed by this report.

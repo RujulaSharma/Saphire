@@ -1,0 +1,15 @@
+{
+  "info": {"name": "SAPHIRE Commerce API", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable": [{"key":"baseUrl","value":"http://localhost:4100/api"},{"key":"email","value":"your-development-email@example.test"},{"key":"password","value":"set-your-own-development-password"}],
+  "item": [
+    {"name":"Health","request":{"method":"GET","url":"{{baseUrl}}/health"}},
+    {"name":"Catalogue","request":{"method":"GET","url":"{{baseUrl}}/products?sort=featured&limit=12"}},
+    {"name":"Categories","request":{"method":"GET","url":"{{baseUrl}}/categories"}},
+    {"name":"Sign in","request":{"method":"POST","url":"{{baseUrl}}/auth/login","header":[{"key":"Content-Type","value":"application/json"},{"key":"X-Saphire-Client","value":"storefront"}],"body":{"mode":"raw","raw":"{\"email\":\"{{email}}\",\"password\":\"{{password}}\"}"}}},
+    {"name":"My profile","request":{"method":"GET","url":"{{baseUrl}}/auth/me"}},
+    {"name":"Shopping bag","request":{"method":"GET","url":"{{baseUrl}}/cart"}},
+    {"name":"My orders","request":{"method":"GET","url":"{{baseUrl}}/orders"}},
+    {"name":"Admin overview (staff only)","request":{"method":"GET","url":"{{baseUrl}}/admin/overview"}},
+    {"name":"OpenAPI specification","request":{"method":"GET","url":"{{baseUrl}}/openapi.json"}}
+  ]
+}
