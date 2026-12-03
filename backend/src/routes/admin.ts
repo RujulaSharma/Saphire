@@ -1073,6 +1073,7 @@ adminRouter.post(
       .parse(req.body);
     if (
       !process.env.CLOUDINARY_API_SECRET ||
+      !process.env.CLOUDINARY_API_KEY ||
       !process.env.CLOUDINARY_CLOUD_NAME
     )
       fail(
@@ -1085,7 +1086,6 @@ adminRouter.post(
       folder: "saphire",
       allowed_formats:
         resourceType === "image" ? "jpg,jpeg,png,webp,avif" : "mp4,webm",
-      max_file_size: resourceType === "image" ? 10000000 : 50000000,
     };
     res.json({
       ...params,

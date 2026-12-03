@@ -923,7 +923,6 @@ function ProductEditor({
           "timestamp",
           "folder",
           "allowed_formats",
-          "max_file_size",
           "signature",
         ])
           form.append(key, String(signed[key]));
