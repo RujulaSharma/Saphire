@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { post, ApiError } from "@/lib/api";
+import { authDestination } from "@/lib/auth-destination";
 const schema = z.object({
   name: z.string().optional(),
   email: z.string().optional(),
@@ -79,11 +80,7 @@ export function AuthForm({
         client.setQueryData(["me"], response);
         void client.invalidateQueries({ queryKey: ["cart"] });
         const next = params.get("next");
-        router.push(
-          next && next.startsWith("/") && !next.startsWith("//")
-            ? next
-            : "/account",
-        );
+        router.push(authDestination(response, next));
       } else setSuccess(response.message);
     } catch (e) {
       setError((e as Error).message);
@@ -122,7 +119,7 @@ export function AuthForm({
       client.setQueryData(["me"], response.user);
       void client.invalidateQueries({ queryKey: ["cart"] });
       const next = params.get("next");
-      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/account");
+      router.push(authDestination(response.user, next));
     } catch (e) {
       setError((e as Error).message);
     } finally {

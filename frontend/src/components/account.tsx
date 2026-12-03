@@ -1,5 +1,6 @@
 "use client";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { authDestination } from "@/lib/auth-destination";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -51,7 +52,11 @@ export function Account() {
   const [busy, setBusy] = useState(false);
   const closeAddress = useCallback(() => setEditing(undefined), []);
   const closeDelete = useCallback(() => setDeleting(false), []);
-  if (isLoading)
+  const staff = !!user && authDestination(user, null) === "/admin";
+  useEffect(() => {
+    if (staff) router.replace("/admin");
+  }, [staff, router]);
+  if (isLoading || staff)
     return (
       <main id="main">
         <Loading />
