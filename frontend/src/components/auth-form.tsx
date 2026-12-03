@@ -59,6 +59,10 @@ export function AuthForm({
     setError("");
     setResendMessage("");
     setVerificationEmail("");
+    if (mode === "register" || mode === "login") {
+      setVerificationEmail(values.email || "");
+      setResendMessage(mode === "register" ? "Sending your verification code…" : "Checking your account…");
+    }
     try {
       const body =
         mode === "reset-password"
@@ -72,10 +76,8 @@ export function AuthForm({
         setResendMessage(response.message);
         setCooldown(60);
       } else if (mode === "login") {
-        await Promise.all([
-          client.invalidateQueries({ queryKey: ["me"] }),
-          client.invalidateQueries({ queryKey: ["cart"] }),
-        ]);
+        client.setQueryData(["me"], response);
+        void client.invalidateQueries({ queryKey: ["cart"] });
         const next = params.get("next");
         router.push(
           next && next.startsWith("/") && !next.startsWith("//")
@@ -85,8 +87,13 @@ export function AuthForm({
       } else setSuccess(response.message);
     } catch (e) {
       setError((e as Error).message);
-      if (mode === "login" && e instanceof ApiError && e.status === 403)
+      if (mode === "login" && e instanceof ApiError && e.status === 403) {
         setVerificationEmail(values.email || "");
+        setResendMessage("Request a verification code to continue.");
+      } else {
+        setVerificationEmail("");
+        setResendMessage("");
+      }
     }
   }
   async function resend() {
@@ -104,6 +111,7 @@ export function AuthForm({
     }
   }
   async function verify() {
+    if (isSubmitting) return;
     setVerifying(true);
     setError("");
     try {
@@ -112,7 +120,7 @@ export function AuthForm({
         code,
       });
       client.setQueryData(["me"], response.user);
-      await client.invalidateQueries({ queryKey: ["cart"] });
+      void client.invalidateQueries({ queryKey: ["cart"] });
       const next = params.get("next");
       router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/account");
     } catch (e) {
@@ -174,7 +182,7 @@ export function AuthForm({
                   pattern="[0-9]{6}" maxLength={6} minLength={6} required value={code}
                   onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
               </div>
-              <button className="button" disabled={verifying || code.length !== 6}>
+              <button className="button" disabled={isSubmitting || verifying || code.length !== 6}>
                 {verifying ? "VERIFYING…" : "VERIFY CODE"}
               </button>
             </form>
@@ -263,7 +271,7 @@ export function AuthForm({
           )}
           {verificationEmail && !success && (
             <div style={{ marginTop: 20 }}>
-              <button type="button" className="text-link" onClick={resend} disabled={resending || cooldown > 0}>
+              <button type="button" className="text-link" onClick={resend} disabled={isSubmitting || resending || cooldown > 0}>
                 {resending ? "SENDING…" : cooldown ? `RESEND CODE IN ${cooldown}s` : "RESEND CODE"}
               </button>
               {resendMessage && <p role="status">{resendMessage}</p>}
