@@ -111,9 +111,10 @@ export function AuthForm({
         email: verificationEmail,
         code,
       });
-      setSuccess(response.message);
-      setVerificationEmail("");
-      await client.invalidateQueries({ queryKey: ["me"] });
+      client.setQueryData(["me"], response.user);
+      await client.invalidateQueries({ queryKey: ["cart"] });
+      const next = params.get("next");
+      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/account");
     } catch (e) {
       setError((e as Error).message);
     } finally {

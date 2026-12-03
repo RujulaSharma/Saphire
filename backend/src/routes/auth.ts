@@ -227,7 +227,10 @@ authRouter.post(
   route(async (req, res) => {
     const input = z.object({ email, code: z.string().regex(/^[0-9]{6}$/, "Enter the six-digit code from your email.") }).parse(req.body);
     await verifyEmailCode(input.email, input.code);
-    res.json({ message: "Your email is verified. You can now sign in." });
+    const user = await db.user.findUniqueOrThrow({ where: { email: input.email }, select: safeUser });
+    await issueSession(user, res);
+    await mergeGuestCart(req, user.id);
+    res.json({ message: "Your email is verified. You are now signed in.", user });
   }),
 );
 authRouter.patch(

@@ -40,8 +40,13 @@ async function verificationCode(email: string) {
   return token;
 }
 async function verifyAccount(email: string) {
-  await request(app).post("/api/auth/verify-email").set(header)
+  const verified = await request(app).post("/api/auth/verify-email").set(header)
     .send({ email, code: await verificationCode(email) }).expect(200);
+  assert.equal(verified.body.user.verified, true);
+  const cookies = verified.headers["set-cookie"] as unknown as string[];
+  assert.ok(cookies.some((cookie) => cookie.startsWith("saphire_access=")));
+  const me = await request(app).get("/api/auth/me").set("Cookie", cookies.map((cookie) => cookie.split(";")[0]).join("; ")).expect(200);
+  assert.equal(me.body.email, email);
 }
 test("registration never grants admin roles or exposes passwords", async () => {
   const r = await client
@@ -99,7 +104,7 @@ test("CSRF header and origin checks reject cross-site mutations", async () => {
     .expect(403);
 });
 
-test("expired OTP can be resent, used only once, and does not create a session", async () => {
+test("expired OTP can be resent and used only once", async () => {
   const email = "verification-regression@example.test";
   const agent = request.agent(app);
   const credentials = { email, password: "Verification-regression!2026" };
