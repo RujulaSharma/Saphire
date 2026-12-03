@@ -35,7 +35,7 @@ import { ProductCard } from "./product-card";
 import { ProductPurchase } from "./product-detail";
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  if (pathname.startsWith("/admin"))
+  if (pathname.startsWith("/admin") || pathname === "/account")
     return (
       <>
         {children}

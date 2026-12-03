@@ -2,6 +2,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { authDestination } from "@/lib/auth-destination";
 import Link from "next/link";
+import { LayoutDashboard, UserRound, MapPin, ShoppingBag, RotateCcw, Bell, LockKeyhole, Heart, ArrowUpRight, LogOut } from "lucide-react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post, patch, money, human } from "@/lib/api";
@@ -139,7 +140,8 @@ export function Account() {
     }
   }
   return (
-    <main id="main">
+    <main id="main" className="customer-workspace">
+      <div className="customer-topbar"><span>Your account <span aria-hidden="true">／</span> {tab === "overview" ? "Overview" : human(tab)}</span><Link href="/shop">Visit storefront <ArrowUpRight size={16} /></Link></div>
       <div className="page-heading">
         <span className="eyebrow">YOUR SAPHIRE CIRCLE</span>
         <h1>Hello, {user.name.split(" ")[0]}.</h1>
@@ -147,6 +149,8 @@ export function Account() {
       </div>
       <div className="account-layout">
         <nav className="account-nav" aria-label="Account navigation">
+          <Link href="/" className="customer-brand">SAPHIRE<small>YOUR PERSONAL COLLECTION</small></Link>
+          <span className="customer-nav-label">MY ACCOUNT</span>
           {[
             ["overview", "Your overview"],
             ["profile", "Personal details"],
@@ -163,14 +167,16 @@ export function Account() {
               }
               className={tab === value ? "selected" : ""}
             >
-              {label}
+              {(() => { const Icon = ({ overview: LayoutDashboard, profile: UserRound, addresses: MapPin, orders: ShoppingBag, returns: RotateCcw, notifications: Bell, password: LockKeyhole } as Record<string, typeof Heart>)[value]; return <Icon size={18} strokeWidth={1.4} />; })()} {label}
             </button>
           ))}
-          <Link href="/wishlist">Your wishlist</Link>
+          <Link href="/wishlist"><Heart size={18} strokeWidth={1.4} />Your wishlist</Link>
           {user.roles.some((r) => r.role.name !== "CUSTOMER") && (
             <Link href="/admin">Administration</Link>
           )}
-          <button onClick={logout}>Sign out</button>
+          <Link href="/shop" className="customer-store-link"><ArrowUpRight size={18} />Visit storefront</Link>
+          <button onClick={logout}><LogOut size={18} />Sign out</button>
+          <div className="customer-identity"><span>{user.name.charAt(0)}</span><div>{user.name}<small>{user.verified ? "Verified member" : "Member"}</small></div></div>
         </nav>
         <section className="account-content">
           {tab === "overview" ? (
@@ -182,11 +188,11 @@ export function Account() {
               <div className="account-stats">
                 <Link href="/account?tab=orders" className="account-stat">
                   <strong>{orders?.length ?? "—"}</strong>
-                  <span>Your orders</span>
+                  <span>Your orders <ShoppingBag size={19} /></span>
                 </Link>
                 <Link href="/account?tab=addresses" className="account-stat">
                   <strong>{addresses?.length ?? "—"}</strong>
-                  <span>Saved addresses</span>
+                  <span>Saved addresses <MapPin size={19} /></span>
                 </Link>
                 <Link
                   href="/account?tab=notifications"
@@ -195,7 +201,7 @@ export function Account() {
                   <strong>
                     {notifications?.filter((n) => !n.read).length ?? "—"}
                   </strong>
-                  <span>New updates</span>
+                  <span>New updates <Bell size={19} /></span>
                 </Link>
               </div>
               {!user.verified && (
