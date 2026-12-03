@@ -79,7 +79,7 @@ const navigation: [Section, string, typeof Diamond, string][] = [
 ];
 const permissions: Record<string, string[]> = {
   SUPER_ADMIN: ["*"],
-  ADMIN: [
+  SELLER: [
     "analytics",
     "products",
     "content",
@@ -90,8 +90,6 @@ const permissions: Record<string, string[]> = {
     "reviews",
     "audit",
   ],
-  INVENTORY_MANAGER: ["inventory"],
-  ORDER_MANAGER: ["orders"],
 };
 export function Admin({ section = "dashboard" }: { section?: string }) {
   const {
@@ -121,7 +119,7 @@ export function Admin({ section = "dashboard" }: { section?: string }) {
     <div className="admin-app">
       <aside className={`admin-sidebar ${mobile ? "open" : ""}`}>
         <Link href="/admin" className="admin-wordmark">
-          SAPHIRE<span>THE MANAGEMENT SUITE</span>
+          SAPHIRE<span>{user.roles.some((r) => r.role.name === "SUPER_ADMIN") ? "SUPER ADMIN WORKSPACE" : "SELLER WORKSPACE"}</span>
         </Link>
         <button
           className="admin-mobile-close icon-button"
@@ -163,7 +161,7 @@ export function Admin({ section = "dashboard" }: { section?: string }) {
             <span>{user.name[0]}</span>
             <div>
               <strong>{user.name}</strong>
-              <p>{human(user.roles[0]?.role.name || "")}</p>
+              <p>{user.roles.some((r) => r.role.name === "SUPER_ADMIN") ? "Super admin" : "Seller"}</p>
             </div>
           </div>
         </div>

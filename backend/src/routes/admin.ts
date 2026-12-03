@@ -984,9 +984,7 @@ adminRouter.patch(
           .array(
             z.enum([
               "SUPER_ADMIN",
-              "ADMIN",
-              "INVENTORY_MANAGER",
-              "ORDER_MANAGER",
+              "SELLER",
               "CUSTOMER",
             ]),
           )

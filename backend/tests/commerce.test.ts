@@ -445,9 +445,9 @@ test("refresh tokens rotate, remain hashed, and cannot be replayed", async () =>
   );
   assert.equal(await db.refreshToken.count({ where: { tokenHash: raw } }), 0);
 });
-test("inventory managers cannot access customer data or escalate roles", async () => {
+test("sellers can manage commerce but cannot change roles or settings", async () => {
   const role = await db.role.findUniqueOrThrow({
-    where: { name: "INVENTORY_MANAGER" },
+    where: { name: "SELLER" },
   });
   const target = await db.user.findUniqueOrThrow({
     where: { email: "other-test@example.test" },
@@ -455,8 +455,9 @@ test("inventory managers cannot access customer data or escalate roles", async (
   await db.userRole.deleteMany({ where: { userId: target.id } });
   await db.userRole.create({ data: { userId: target.id, roleId: role.id } });
   await second.get("/api/admin/inventory").expect(200);
-  await second.get("/api/admin/customers").expect(403);
-  await second.get("/api/admin/products").expect(403);
+  await second.get("/api/admin/customers").expect(200);
+  await second.get("/api/admin/products").expect(200);
+  await second.get("/api/admin/emails").expect(403);
   await second
     .patch(`/api/admin/staff/${user.id}/roles`)
     .set(header)

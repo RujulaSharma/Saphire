@@ -108,9 +108,7 @@ async function main() {
     });
   const roles: Record<string, string[]> = {
     SUPER_ADMIN: actions,
-    ADMIN: actions.filter((a) => !["staff", "settings"].includes(a)),
-    INVENTORY_MANAGER: ["inventory"],
-    ORDER_MANAGER: ["orders"],
+    SELLER: actions.filter((a) => !["staff", "settings"].includes(a)),
     CUSTOMER: [],
   };
   for (const [name, permissions] of Object.entries(roles))
